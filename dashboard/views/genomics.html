@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Personalized Therapeutics — Bioinformatics</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+</head>
+<body>
+
+<nav class="nav">
+  <a class="nav-brand" href="/discovery">Bioinformatics Explorer</a>
+  <div class="nav-divider"></div>
+  <a class="nav-link" href="/discovery">Drug Discovery</a>
+  <a class="nav-link active" href="/genomics">Personalized Therapeutics</a>
+  <div class="nav-spacer"></div>
+  <span class="nav-badge">PharmGKB · CYP Enzymes</span>
+</nav>
+
+<div class="page-hero">
+  <div class="page-eyebrow">Personalized Therapeutics</div>
+  <h1 class="page-title">Pharmacogenomics Explorer</h1>
+  <p class="page-desc">
+    The same drug, the same dose — but a very different outcome depending on your genes.
+    Pharmacogenomics studies how genetic variants in drug-metabolising enzymes affect whether a drug
+    works, does nothing, or causes serious harm. Select a drug and a metaboliser type to explore the clinical implications.
+  </p>
+</div>
+
+<div class="page-content">
+
+  <!-- Concept explainer -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">Why do genes affect drug response?</div>
+    </div>
+    <div class="card-body">
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:16px">
+        <div class="annotation green">
+          <span class="annotation-icon">🧬</span>
+          <span><strong>Pharmacogenomics</strong> studies how gene variants — particularly in cytochrome P450 enzymes (CYP2D6, CYP2C19, CYP2C9) — change how the body processes drugs.</span>
+        </div>
+        <div class="annotation">
+          <span class="annotation-icon">⚗️</span>
+          <span>Most drugs are metabolised (broken down or activated) by enzymes in the liver. A variant gene can produce an enzyme that works faster, slower, or not at all.</span>
+        </div>
+        <div class="annotation amber">
+          <span class="annotation-icon">⚠️</span>
+          <span>The result can be a drug that accumulates to toxic levels, or a prodrug that never activates and has no effect — both are dangerous in clinical settings.</span>
+        </div>
+      </div>
+      <p style="font-size:13px;color:var(--text-sm);line-height:1.7">
+        Metaboliser types are defined by allele combinations: <strong>Poor</strong> metabolisers have two non-functional gene copies,
+        <strong>Intermediate</strong> have one functional copy, <strong>Normal</strong> (Extensive) have two functional copies,
+        and <strong>Rapid/Ultrarapid</strong> have gene duplications producing extra enzyme. The chart below shows how
+        this affects drug exposure across metaboliser types for the selected drug.
+      </p>
+    </div>
+  </div>
+
+  <!-- Explorer -->
+  <div style="display:grid;grid-template-columns:240px 1fr;gap:20px;align-items:start">
+
+    <!-- Drug list -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">Select a drug</div>
+      </div>
+      <div class="pgx-drug-list" id="drug-list"></div>
+    </div>
+
+    <!-- Right panel -->
+    <div style="display:flex;flex-direction:column;gap:16px">
+
+      <!-- Drug info card (hidden until drug selected) -->
+      <div class="card" id="drug-info-card" style="display:none">
+        <div class="card-header">
+          <div class="card-header-left">
+            <div class="card-title" id="drug-info-name"></div>
+            <div class="card-desc" id="drug-info-class"></div>
+          </div>
+          <div id="drug-info-gene"></div>
+        </div>
+        <div class="card-body">
+          <p style="font-size:12px;color:var(--text-xs);margin-bottom:4px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em">Clinical use</p>
+          <p style="font-size:13px;color:var(--text-md);margin-bottom:16px" id="drug-info-use"></p>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px">
+            <div>
+              <p style="font-size:12px;color:var(--text-xs);margin-bottom:4px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em">What it does</p>
+              <p style="font-size:13px;color:var(--text-md);line-height:1.7" id="drug-info-what"></p>
+            </div>
+            <div>
+              <p style="font-size:12px;color:var(--text-xs);margin-bottom:4px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em">Why genetics matter</p>
+              <p style="font-size:13px;color:var(--text-md);line-height:1.7" id="drug-info-why"></p>
+            </div>
+          </div>
+          <p style="font-size:12px;color:var(--text-xs);margin-bottom:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em">Select metaboliser type</p>
+          <div class="met-grid" id="met-grid"></div>
+        </div>
+      </div>
+
+      <!-- Placeholder (shown until drug selected) -->
+      <div class="card" id="pgx-placeholder">
+        <div class="pgx-placeholder">
+          <strong>Select a drug to get started</strong>
+          Choose a drug from the list on the left, then select a metaboliser type to see how genetic variation affects the clinical outcome.
+        </div>
+      </div>
+
+      <!-- Result card (hidden until both selected) -->
+      <div class="card pgx-result-card" id="pgx-result">
+        <div class="pgx-result-top">
+          <div>
+            <div class="pgx-drug-title" id="pgx-result-drug"></div>
+            <div class="pgx-met-subtitle" id="pgx-result-met"></div>
+          </div>
+          <span class="risk-pill" id="pgx-risk-pill"></span>
+        </div>
+        <div class="pgx-result-body">
+          <div class="pgx-field">
+            <h4>Gene &amp; Variant</h4>
+            <div class="gene-tag" id="pgx-gene-tag"></div>
+            <p id="pgx-variant"></p>
+          </div>
+          <div class="pgx-field">
+            <h4>What happens</h4>
+            <p id="pgx-effect"></p>
+          </div>
+          <div class="pgx-recommendation">
+            <h4>Clinical Recommendation</h4>
+            <p id="pgx-recommendation"></p>
+          </div>
+          <div class="pgx-chart-wrap">
+            <p class="pgx-chart-label">Drug exposure by metaboliser type</p>
+            <div style="height:200px;position:relative">
+              <canvas id="pgx-chart"></canvas>
+            </div>
+            <p style="font-size:11px;color:var(--text-xs);margin-top:8px">
+              Relative drug exposure is illustrative, based on published pharmacokinetic data and PharmGKB guidelines.
+              The selected metaboliser type is highlighted. Hover bars for variant details.
+            </p>
+          </div>
+        </div>
+        <div class="pgx-source">
+          Source: PharmGKB Clinical Pharmacogenomics Guidelines —
+          <a href="https://www.pharmgkb.org" target="_blank">pharmgkb.org</a>
+        </div>
+      </div>
+
+    </div><!-- /right panel -->
+  </div><!-- /explorer grid -->
+
+  <div class="disclaimer">
+    ⚠️ For educational purposes only. This tool does not constitute medical advice and should not be used for clinical decision-making. All data is sourced from published PharmGKB guidelines.
+  </div>
+
+</div><!-- /page-content -->
+
+<footer>
+  <p>
+    Data: <a href="https://www.pharmgkb.org" target="_blank">PharmGKB</a> (Stanford University) ·
+    Clinical Pharmacogenomics Guidelines
+  </p>
+  <p>Zhang et al., <em>Front. Pharmacol.</em> 2025 · Bioinformatics Mini Project</p>
+</footer>
+
+<script type="module" src="js/genomics.js"></script>
+</body>
+</html>

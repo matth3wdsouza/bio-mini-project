@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Drug Discovery — Bioinformatics</title>
+  <link rel="stylesheet" href="css/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+</head>
+<body>
+
+<nav class="nav">
+  <a class="nav-brand" href="/discovery">Bioinformatics Explorer</a>
+  <div class="nav-divider"></div>
+  <a class="nav-link active" href="/discovery">Drug Discovery</a>
+  <a class="nav-link" href="/genomics">Personalized Therapeutics</a>
+  <div class="nav-spacer"></div>
+  <span class="nav-badge">ChEMBL · RDKit</span>
+</nav>
+
+<div class="page-hero">
+  <div class="page-eyebrow">Drug Discovery</div>
+  <h1 class="page-title">Computational Compound Screening</h1>
+  <p class="page-desc">
+    Drug discovery is slow and expensive — a new drug takes 10–15 years and over $1 billion to develop.
+    Bioinformatics tools help by using computers to screen millions of candidate molecules before any
+    laboratory work begins. This page demonstrates the core pipeline.
+  </p>
+</div>
+
+<div class="page-content">
+
+  <!-- Pipeline -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-left">
+        <div class="card-title">The Drug Discovery Pipeline</div>
+        <div class="card-desc">Four computational stages that take a disease from target to candidate drug. Click any stage to learn more.</div>
+      </div>
+    </div>
+    <div class="pipeline">
+      <div class="pipe-step" data-step="0">
+        <span class="step-icon">🎯</span>
+        <div class="step-name">Target Identification</div>
+        <div class="step-tools">Genomics · Proteomics</div>
+      </div>
+      <div class="pipe-step" data-step="1">
+        <span class="step-icon">🗄️</span>
+        <div class="step-name">Database Search</div>
+        <div class="step-tools">ChEMBL · UniProt · PDB</div>
+      </div>
+      <div class="pipe-step" data-step="2">
+        <span class="step-icon">⚗️</span>
+        <div class="step-name">Property Filtering</div>
+        <div class="step-tools">Lipinski · ADMET · QSAR</div>
+      </div>
+      <div class="pipe-step" data-step="3">
+        <span class="step-icon">💊</span>
+        <div class="step-name">Lead Candidates</div>
+        <div class="step-tools">Docking · AI/ML · Generative Design</div>
+      </div>
+    </div>
+    <div class="pipe-detail" id="pipe-detail">
+      <p class="pipe-detail-text" id="pipe-detail-text"></p>
+      <div class="pipe-detail-ref" id="pipe-detail-ref"></div>
+    </div>
+  </div>
+
+  <!-- Search -->
+  <div class="card">
+    <div class="card-header">
+      <div class="card-header-left">
+        <div class="card-title">Search ChEMBL</div>
+        <div class="card-desc">
+          ChEMBL is a database of over 2 million bioactive molecules maintained by EMBL-EBI.
+          Enter a disease or target to fetch real candidate compounds.
+        </div>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="search-row">
+        <input class="search-input" type="text" id="query" placeholder="e.g. malaria, cancer, KRAS, HIV, diabetes…" />
+        <button class="search-btn" id="search-btn" onclick="doSearch()">Search</button>
+      </div>
+      <div class="quick-tags">
+        <span class="quick-label">Try:</span>
+        <div id="quick-tags"></div>
+      </div>
+      <div class="status-bar" id="status" style="margin-top:12px"></div>
+    </div>
+  </div>
+
+  <!-- Results (hidden until search) -->
+  <div id="results-section" style="display:none; flex-direction:column; gap:24px;">
+
+    <!-- Summary -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-header-left">
+          <div class="card-title">Results for <span id="results-query"></span></div>
+          <div class="card-desc">Compounds retrieved from ChEMBL and evaluated against Lipinski's Rule of 5</div>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="results-summary" style="margin-bottom:16px">
+          <div class="summary-stat">
+            <div class="summary-stat-value" id="stat-total">—</div>
+            <div class="summary-stat-label">Total compounds</div>
+          </div>
+          <div class="summary-stat">
+            <div class="summary-stat-value green" id="stat-pass">—</div>
+            <div class="summary-stat-label">Pass Lipinski</div>
+          </div>
+          <div class="summary-stat">
+            <div class="summary-stat-value red" id="stat-fail">—</div>
+            <div class="summary-stat-label">Fail Lipinski</div>
+          </div>
+        </div>
+        <div class="annotation" id="results-annotation"></div>
+      </div>
+    </div>
+
+    <!-- Chart -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-header-left">
+          <div class="card-title">Chemical Space — MW vs logP</div>
+          <div class="card-desc">
+            Each point is a compound. The shaded region is the <strong>Lipinski safe zone</strong>
+            (MW ≤ 500 Da, logP ≤ 5) — compounds inside are predicted to be orally bioavailable.
+            Click a point to view its 2D structure.
+          </div>
+        </div>
+      </div>
+      <div class="card-body">
+        <div style="height:300px; position:relative;">
+          <canvas id="scatter-canvas"></canvas>
+        </div>
+        <div class="annotation" id="chart-outlier-note" style="margin-top:12px;display:none;"></div>
+      </div>
+    </div>
+
+    <!-- Table -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-header-left">
+          <div class="card-title">Compound Properties</div>
+          <div class="card-desc">
+            Values shown in <span style="color:var(--amber);font-weight:600">amber</span> exceed a Lipinski threshold.
+            Click any row to view the 2D molecular structure rendered by RDKit.
+          </div>
+        </div>
+      </div>
+      <div class="card-body-flush">
+        <table>
+          <thead>
+            <tr>
+              <th>Compound</th>
+              <th>Mol. Weight</th>
+              <th>logP</th>
+              <th>H-Bond Donors</th>
+              <th>H-Bond Acceptors</th>
+              <th>Lipinski Rule of 5</th>
+            </tr>
+          </thead>
+          <tbody id="results-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Lipinski explainer -->
+    <div class="card">
+      <div class="card-header">
+        <div class="card-header-left">
+          <div class="card-title">What is Lipinski's Rule of 5?</div>
+          <div class="card-desc">A practical filter for predicting oral bioavailability, developed by Christopher Lipinski at Pfizer in 1997.</div>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="lip-rules">
+          <div class="lip-rule">
+            <span class="rule-badge">MW ≤ 500 Da</span>
+            <span class="rule-text">Smaller molecules cross the gut wall more easily and are better absorbed into the bloodstream</span>
+          </div>
+          <div class="lip-rule">
+            <span class="rule-badge">logP ≤ 5</span>
+            <span class="rule-text">logP measures lipophilicity. The molecule must dissolve in both water and fat to travel through the body and cross membranes</span>
+          </div>
+          <div class="lip-rule">
+            <span class="rule-badge">HBD ≤ 5</span>
+            <span class="rule-text">Hydrogen bond donors (NH, OH groups) make molecules more water-loving. Too many reduce the ability to cross lipid membranes</span>
+          </div>
+          <div class="lip-rule">
+            <span class="rule-badge">HBA ≤ 10</span>
+            <span class="rule-text">Hydrogen bond acceptors (N, O atoms) have the same effect on membrane permeability. The Rule of 5 allows one violation</span>
+          </div>
+        </div>
+        <p class="rule-source">
+          Lipinski et al. (2001) — referenced in Zhang et al., <em>Frontiers in Pharmacology</em>, 2025.
+          Note: biologics like insulin fail these rules deliberately — they are given by injection, not orally.
+        </p>
+      </div>
+    </div>
+
+  </div><!-- /results-section -->
+
+</div><!-- /page-content -->
+
+<!-- Molecule Modal -->
+<div class="modal-overlay" id="mol-modal">
+  <div class="modal-box">
+    <button class="modal-close" id="mol-modal-close">✕</button>
+    <div class="modal-mol-name" id="mol-modal-name"></div>
+    <div class="modal-mol-id"   id="mol-modal-id"></div>
+    <div class="modal-struct"   id="mol-modal-svg"></div>
+    <div class="modal-smiles"   id="mol-modal-smiles"></div>
+    <div class="modal-props"    id="mol-modal-props"></div>
+    <p class="modal-note">Structure rendered by RDKit.js (WebAssembly) from SMILES notation · Source: ChEMBL</p>
+  </div>
+</div>
+
+<footer>
+  <p>
+    Data: <a href="https://www.ebi.ac.uk/chembl/" target="_blank">ChEMBL</a> (EMBL-EBI) ·
+    <a href="https://www.rdkit.org" target="_blank">RDKit.js</a>
+  </p>
+  <p>Zhang et al., <em>Front. Pharmacol.</em> 2025 · Bioinformatics Mini Project</p>
+</footer>
+
+<script type="module" src="js/discovery.js"></script>
+</body>
+</html>
