@@ -29,9 +29,12 @@ bio-mini-project/
 │       │   └── styles.css            ← Shared styles; CSS design tokens at the top
 │       └── js/
 │           ├── config.js             ← All hardcoded values (API base URL, thresholds, etc.)
+│           ├── net.js                ← Resilient fetch helper (timeouts, retries, status errors)
 │           ├── utils.js              ← Shared helper functions (status, formatting)
 │           ├── lipinski.js           ← Lipinski Rule of 5 logic and property extraction
-│           ├── search.js             ← ChEMBL REST API queries (name + indication fallback)
+│           ├── search.js             ← ChEMBL search, with Open Targets + PubChem fallback
+│           ├── ot.js                 ← Open Targets GraphQL (fallback: disease/target → drugs)
+│           ├── pubchem.js            ← PubChem PUG REST (fallback: drug → properties/SMILES)
 │           ├── molecule.js           ← RDKit.js WebAssembly structure rendering
 │           ├── discovery.js          ← Drug Discovery page — pipeline, search, chart, table
 │           └── genomics.js           ← Pharmacogenomics page — drug data, selection, chart
@@ -48,7 +51,9 @@ bio-mini-project/
 | **Node.js 18+** | Runs the Express server | https://nodejs.org |
 
 An internet connection is required at runtime for:
-- ChEMBL REST API (compound search)
+- ChEMBL REST API (compound search — primary source)
+- Open Targets Platform API (disease/target search — automatic fallback)
+- PubChem PUG REST API (molecular properties — automatic fallback)
 - Chart.js and chartjs-plugin-annotation (CDN)
 - RDKit.js WebAssembly (CDN, loaded on first structure click)
 
@@ -100,7 +105,7 @@ identification to lead candidate selection. Click any stage to expand a
 plain-English explanation with a direct citation to the Frontiers review paper.
 
 **Compound search**
-Enter a disease or biological target. The app queries the ChEMBL REST API using two strategies:
+Enter a disease or biological target. The app tries the ChEMBL REST API first, using two strategies:
 
 1. Molecule name search — `GET /molecule?pref_name__icontains={query}`
 2. Indication fallback — if fewer than three results are returned, searches
@@ -109,10 +114,21 @@ Enter a disease or biological target. The app queries the ChEMBL REST API using 
 
 Results are deduplicated by ChEMBL ID and filtered to compounds with property data.
 
+**Automatic fallback when ChEMBL is unavailable.** If ChEMBL errors, times out,
+or is slow (all of which happened during EBI's September 2026 outage), the app
+transparently switches to a live **Open Targets + PubChem** pipeline: Open
+Targets resolves the query to a disease or gene/target (e.g. `KRAS`) and returns
+approved/clinical drug candidates with their ChEMBL IDs; PubChem then supplies
+each drug's molecular weight, logP, HBD/HBA counts and SMILES. Every request is
+bounded by a 12–20 s timeout with retries, so the page never hangs. When the
+fallback is active, an amber banner appears: *"ChEMBL API (EMBL-EBI) is
+unreachable — showing live results from Open Targets + PubChem instead."*
+
 > **Note on search terms:** ChEMBL indexes diseases using MeSH controlled vocabulary.
 > Single words and gene names are most reliable — use `cancer` rather than `lung cancer`,
 > `KRAS` rather than `KRAS inhibitor`. The quick-tag buttons are pre-tested against
-> ChEMBL's index.
+> ChEMBL's index. The Open Targets fallback is more forgiving — it accepts broader
+> free-text such as `lung cancer` and resolves gene symbols automatically.
 
 **Chemical space scatter plot**
 A Chart.js scatter plot of MW (y-axis) vs logP (x-axis) for all returned
@@ -197,11 +213,15 @@ rather than searching other files.
 
 | Setting | What it controls |
 |---------|-----------------|
-| `CHEMBL_BASE` | ChEMBL API base URL |
+| `CHEMBL_BASE` | ChEMBL API base URL (primary data source) |
 | `MAX_RESULTS` | Maximum compounds shown per search (default: 15) |
 | `CHART_Y_CAP` | MW axis cap on scatter plot — biologics above this shown as a note (default: 650 Da) |
 | `LIPINSKI` | MW, logP, HBD, HBA thresholds |
 | `QUICK_SEARCHES` | The quick-tag buttons below the search box — use single words or gene names that are known to work with ChEMBL's MeSH index |
+
+The fallback endpoints live next to their callers, not in `config.js`:
+`OT_URL` in `js/ot.js` (Open Targets GraphQL) and `PUG_BASE` in
+`js/pubchem.js` (PubChem PUG REST). They rarely need changing.
 
 To add a drug to the pharmacogenomics page, add an entry to the `DRUGS` array
 in `dashboard/public/js/genomics.js` following the existing structure. Each
@@ -219,12 +239,23 @@ A minimal Express server with three jobs:
 - Serve all files in `dashboard/public/` as static assets
 
 No proxy, no session, no database. All data either comes from the ChEMBL API
-at search time or is hardcoded from PharmGKB guidelines in `genomics.js`.
+at search time (or the Open Targets + PubChem fallback when ChEMBL is down),
+or is hardcoded from PharmGKB guidelines in `genomics.js`.
 
-### ChEMBL API (`js/search.js`)
+### Search & fallback (`js/search.js`, `js/ot.js`, `js/pubchem.js`)
 The ChEMBL REST API is queried directly from the browser — no server-side
-proxy is needed because ChEMBL supports CORS for GET requests. Two-step
-search: name first, indication fallback if fewer than three results are found.
+proxy is needed because ChEMBL supports CORS for GET requests. Search is
+two-step: name first, indication fallback if fewer than three results are found.
+All requests go through `js/net.js`, which adds an abort timeout, retries on
+5xx/network errors, and converts HTTP statuses into typed errors.
+
+If ChEMBL fails, times out (>12 s), or returns nothing, `js/search.js` cascades
+to `js/ot.js` — the Open Targets GraphQL API (`api.platform.opentargets.org`,
+which also supports CORS). Open Targets resolves the query to a disease or
+gene/target and returns drug candidates with ChEMBL IDs; `js/pubchem.js` then
+fetches each drug's properties from PubChem's PUG REST API and normalises them
+into the same ChEMBL-shaped records the rest of the app consumes, so Lipinski,
+the chart, the table, and the RDKit modal all work unchanged.
 
 ### Lipinski filtering (`js/lipinski.js`)
 Pure function — takes MW, logP, HBD, HBA and returns `{ pass, violations, rules }`.
@@ -251,5 +282,7 @@ line at 50% (normal exposure) and per-bar colour coding by risk level.
 | ACS Editors, *axial.acs.org* 2025 ([link](https://axial.acs.org/medicinal-chemistry/key-drug-discovery-research-for-biopharma-professionals-an-early-2025-review)) | AI/ML in target identification; QSAR models; computational screening |
 | Lipinski et al., *Adv. Drug Deliv. Rev.* 2001 | Original Rule of 5 — implemented in `js/lipinski.js` |
 | PharmGKB, Stanford University ([link](https://www.pharmgkb.org)) | All pharmacogenomics clinical data in `js/genomics.js` |
-| ChEMBL Database, EMBL-EBI ([link](https://www.ebi.ac.uk/chembl/)) | Live compound search and SMILES data |
+| ChEMBL Database, EMBL-EBI ([link](https://www.ebi.ac.uk/chembl/)) | Live compound search and SMILES data (primary source) |
+| Open Targets Platform ([link](https://platform.opentargets.org)) | Disease/target → drug candidates (automatic fallback source) |
+| PubChem, NCBI/NIH ([link](https://pubchem.ncbi.nlm.nih.gov)) | Molecular properties and SMILES for fallback search |
 | RDKit.js ([link](https://www.rdkit.org)) | Client-side 2D molecular structure rendering |
