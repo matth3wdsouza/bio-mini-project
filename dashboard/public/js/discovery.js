@@ -83,7 +83,12 @@ async function doSearch() {
   document.getElementById('results-section').style.display = 'none';
 
   try {
-    const raw = await searchChEMBL(q, msg => statusLoading('status', msg));
+    const { molecules: raw, source } = await searchChEMBL(q, msg => statusLoading('status', msg));
+
+    // Show a small disclosure banner when we fell back to Open Targets.
+    const banner = document.getElementById('fallback-banner');
+    if (banner) banner.style.display = (source === 'opentargets' && raw.length) ? 'block' : 'none';
+
     if (!raw.length) {
       statusError('status', `No compounds found for "<strong>${q}</strong>". ChEMBL uses specific disease terms — try a broader word like "cancer" instead of "lung cancer", or a gene name like "KRAS".`);
       btn.disabled = false;
@@ -101,7 +106,11 @@ async function doSearch() {
     document.getElementById('status').innerHTML = '';
 
   } catch (err) {
-    statusError('status', 'Could not reach ChEMBL. Check your internet connection.');
+    console.error('[discovery] search failed:', err);
+    const hint = err && err.status
+      ? `ChEMBL is returning HTTP ${err.status} and the fallback sources also failed. Try again in a minute.`
+      : 'Could not reach ChEMBL or the fallback sources. Check your internet connection.';
+    statusError('status', hint);
   }
   btn.disabled = false;
 }
